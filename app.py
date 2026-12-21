@@ -12,6 +12,7 @@ import uid_generator_pb2
 import urllib3
 import os
 import threading
+import uuid
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -22,7 +23,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # - Each SET completes after 30 successful UID attempts
 # - After 90 India successes (3 x 30), wraps to SET 1 on the same logical day
 # - Logical daily reset is 04:00 Asia/Kolkata
-# - State is stored in a local JSON file (thread-locked)
+# - State is stored in a local JSON file (/tmp on Vercel, BASE_DIR locally)
 # ============================================================
 SET_SUCCESS_LIMIT = int(os.getenv("SET_SUCCESS_LIMIT", "30"))
 MIN_LIKES_FOR_HIT = max(1, int(os.getenv("MIN_LIKES_FOR_HIT", "20")))
@@ -36,7 +37,9 @@ SET_DIR_ENV = os.getenv("SET_DIR", "sets")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 SET_DIR = SET_DIR_ENV if os.path.isabs(SET_DIR_ENV) else os.path.join(BASE_DIR, SET_DIR_ENV)
 STATE_TIMEZONE = os.getenv("STATE_TIMEZONE", "Asia/Kolkata")
-STATE_FILE = os.getenv("STATE_FILE", os.path.join(BASE_DIR, "set_state.json"))
+IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+DEFAULT_STATE_FILE = "/tmp/set_state.json" if IS_VERCEL else os.path.join(BASE_DIR, "set_state.json")
+STATE_FILE = os.getenv("STATE_FILE", DEFAULT_STATE_FILE)
 
 if not 0 <= STATE_RESET_HOUR <= 23:
     raise RuntimeError("STATE_RESET_HOUR must be between 0 and 23")
@@ -176,7 +179,7 @@ def _save_all_states(data):
     parent = os.path.dirname(STATE_FILE)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    tmp_path = f"{STATE_FILE}.tmp"
+    tmp_path = os.path.join(parent or ".", f".{os.path.basename(STATE_FILE)}.{uuid.uuid4().hex}.tmp")
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     os.replace(tmp_path, STATE_FILE)
